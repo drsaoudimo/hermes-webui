@@ -1,0 +1,4 @@
+# Disposable test default: no API keys, tokens or passwords belong here.
+model:
+  provider: openrouter
+  default: openrouter/free

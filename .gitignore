@@ -44,6 +44,7 @@ api/_scm_version.py
 Thumbs.db
 
 # Local reference clones/artifacts — never committed by default.
+/.local/
 # Markdown docs at docs/*.md are intentionally trackable for contributor docs.
 docs/*
 !docs/*.md
