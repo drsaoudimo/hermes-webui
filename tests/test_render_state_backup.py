@@ -48,6 +48,76 @@ def test_restore_rejects_wrong_key_and_existing_data(tmp_path):
     assert (src / "memories" / "USER.md").read_text() == "original"
 
 
+def test_restore_rolls_back_published_roots_on_rename_failure(tmp_path, monkeypatch):
+    src = tmp_path / "src"
+    (src / "memories").mkdir(parents=True)
+    (src / "memories" / "MEMORY.md").write_text("important")
+    (src / "webui" / "sessions").mkdir(parents=True)
+    (src / "webui" / "sessions" / "a.json").write_text("session")
+    key = Fernet.generate_key()
+    blob = backup.make_snapshot(src, key)
+    dest = tmp_path / "dest"
+    (dest / "webui").mkdir(parents=True)
+    (dest / "webui" / "settings.json").write_text("keep")
+    original_rename = backup.os.rename
+    calls = 0
+
+    def fail_second_rename(source, target):
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            raise OSError("simulated publish failure")
+        return original_rename(source, target)
+
+    monkeypatch.setattr(backup.os, "rename", fail_second_rename)
+    with pytest.raises(OSError, match="simulated"):
+        backup.restore_snapshot(dest, key, blob)
+    assert not (dest / "memories").exists()
+    assert not (dest / "webui" / "sessions").exists()
+    assert (dest / "webui" / "settings.json").read_text() == "keep"
+    assert not list(dest.glob(".snapshot-restore-*"))
+
+
+def test_restore_reports_failed_rollback(tmp_path, monkeypatch):
+    src = tmp_path / "src"
+    (src / "memories").mkdir(parents=True)
+    (src / "memories" / "x").write_text("saved")
+    (src / "webui" / "sessions").mkdir(parents=True)
+    (src / "webui" / "sessions" / "a.json").write_text("session")
+    key = Fernet.generate_key()
+    blob = backup.make_snapshot(src, key)
+    dest = tmp_path / "dest"
+    original_rename = backup.os.rename
+    calls = 0
+
+    def fail_publish_and_rollback(source, target):
+        nonlocal calls
+        calls += 1
+        if calls >= 2:
+            raise OSError("simulated failure")
+        return original_rename(source, target)
+
+    monkeypatch.setattr(backup.os, "rename", fail_publish_and_rollback)
+    with pytest.raises(RuntimeError, match="rollback failed"):
+        backup.restore_snapshot(dest, key, blob)
+    assert (dest / "memories" / "x").read_text() == "saved"
+    assert not (dest / "webui" / "sessions").exists()
+
+
+def test_restore_rejects_symlinked_destination_parent(tmp_path):
+    src = tmp_path / "src"
+    (src / "memories").mkdir(parents=True)
+    (src / "memories" / "x").write_text("test")
+    key = Fernet.generate_key()
+    blob = backup.make_snapshot(src, key)
+    dest = tmp_path / "dest"
+    dest.mkdir()
+    (dest / "webui").symlink_to(tmp_path, target_is_directory=True)
+    with pytest.raises(ValueError, match="symlinked"):
+        backup.restore_snapshot(dest, key, blob)
+    assert not (dest / "memories").exists()
+
+
 def test_rejects_symlink_and_empty_snapshot(tmp_path):
     with pytest.raises(ValueError):
         backup.make_snapshot(tmp_path, Fernet.generate_key())

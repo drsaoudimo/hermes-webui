@@ -147,12 +147,51 @@ def restore_snapshot(home: Path, key: bytes, token: bytes) -> int:
             raise ValueError("restore requires empty backup destination paths")
         if any(p.is_symlink() for p in candidate.parents if p != home.parent):
             raise ValueError("symlinked restore parent")
-    for name, data in entries.items():
-        target = home / name
-        target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-        with target.open("xb") as handle:
-            os.chmod(target, 0o600)
-            handle.write(data)
+    # Stage all files on the same filesystem before publishing any root. A
+    # normal write or rename error then cannot leave half-written files at the
+    # destination. This is not crash-atomic across roots: callers must stop all
+    # writers and inspect/clean a partial restore after process or machine death.
+    with tempfile.TemporaryDirectory(prefix=".snapshot-restore-", dir=home) as temp:
+        staging = Path(temp)
+        for name, data in entries.items():
+            target = staging / name
+            target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+            with target.open("xb") as handle:
+                os.chmod(target, 0o600)
+                handle.write(data)
+
+        published = []
+        created_webui = False
+        try:
+            for root in (DATABASE, *ROOTS):
+                source = staging / root
+                if not source.exists():
+                    continue
+                target = home / root
+                # This is not a lock. The operator must prevent other processes
+                # from creating or changing paths throughout the restore.
+                if target.exists() or target.is_symlink():
+                    raise ValueError("restore requires empty backup destination paths")
+                if root == "webui/sessions" and not target.parent.exists():
+                    target.parent.mkdir(mode=0o700)
+                    created_webui = True
+                os.rename(source, target)
+                published.append((target, source))
+        except BaseException:
+            rollback_failed = False
+            for target, source in reversed(published):
+                try:
+                    os.rename(target, source)
+                except OSError:
+                    rollback_failed = True
+            if created_webui:
+                try:
+                    (home / "webui").rmdir()
+                except OSError:
+                    pass
+            if rollback_failed:
+                raise RuntimeError("restore rollback failed; inspect destination before retrying") from None
+            raise
     return len(entries)
 
 

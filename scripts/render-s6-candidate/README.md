@@ -1,0 +1,46 @@
+# Uninstalled s6 integration candidate
+
+These files are **not copied by the currently deployed Dockerfile**. A separate
+`Dockerfile.render-backup-candidate` assembles this untested candidate, but it
+has not been built or run. Do not deploy it with real data yet. `render_s6_guard.py` refuses an empty catalog; bootstrap is a
+separate explicit operation, never an automatic startup fallback. A draft
+blank-state bootstrap exists but still needs recovery tooling and real Storage
+and RPC integration tests. The real Supabase fencing SQL is not installed, and
+the guard has not been run under s6.
+
+The intended design retains upstream `/init` as PID 1. The s6-rc longrun
+`hermes-backup-guard` acquires a fenced lease, restores, and sends a readiness
+notification on fd 3. All three upstream services depend on that notification;
+the main WebUI command must also wait for all user services to be ready. If the
+guard exits, its `finish` script requests whole-container shutdown and prevents
+supervisor restart. During shutdown the lease is intentionally not released:
+its expiry gives the container time to stop the other processes. An unclean
+restart therefore may take at least the 120-second lease period.
+
+Mandatory integration settings and verification:
+
+- The candidate entrypoint checks root and PID 1 so the upstream non-PID-1
+  fallback should not be used; this check has not been tested in Docker.
+- The entrypoint forces `S6_BEHAVIOUR_IF_STAGE2_FAILS=2` (the default 0 can
+  continue even if a readiness service fails) and sets a bounded
+  `S6_CMD_WAIT_FOR_SERVICES_MAXTIME`. Test fail-closed startup and `finish`.
+- Check that `01-hermes-setup` precedes the guard and that `02-reconcile-profiles`
+  cannot start a gateway before the guard. The stage2 hook creates an empty
+  `memories` directory, which the candidate removes only if empty; nonempty
+  existing local state fails closed. Restore and process ownership must work as
+  the unprivileged `hermes` user.
+- Confirm that the main CMD does not start early, and that a readiness/renewal
+  failure stops CMD, all gateway processes, and any escaped child processes
+  before another instance can take the lease. Test crashes, SIGSTOP/SIGCONT,
+  delayed networks, s6 shutdown and overlapping deployments. A process frozen
+  by its host can resume after lease expiry before a supervisor gets CPU; DB
+  fencing prevents stale catalog commits, not all stale Agent activity.
+- Test bootstrap, recovery, rotation, quota exhaustion, permissions and real
+  Supabase upload/restore in an isolated environment. Orphan objects must be
+  monitored manually. Do not assume one version count equates to a byte quota.
+- The requested ordinary environment variables can expose privileged Supabase
+  and encryption keys to the Agent and its tools. This is not key isolation.
+
+The source tree is merely a template to overlay onto the pinned upstream
+`s6-rc.d` tree. The static layout tests do not demonstrate that s6 compiled,
+that readiness gates the WebUI, or that `halt` terminates all services.

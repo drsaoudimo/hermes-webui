@@ -55,6 +55,28 @@ class Catalog:
     def record(self, row: dict) -> None:
         self.request("POST", json.dumps(row).encode("utf-8"))
 
+    def count(self) -> int:
+        """Request an exact server-side count; fail closed if it is unavailable."""
+        request = urllib.request.Request(
+            self.url + "?select=snapshot_id", method="HEAD", headers={
+                "Authorization": "Bearer " + self.secret,
+                "apikey": self.secret,
+                "Prefer": "count=exact",
+                "Range": "0-0",
+            },
+        )
+        try:
+            with urllib.request.build_opener(backup._NoRedirect()).open(request, timeout=30) as response:
+                content_range = response.headers.get("Content-Range", "")
+        except urllib.error.HTTPError as exc:
+            raise RuntimeError(f"Supabase catalog count failed (HTTP {exc.code})") from None
+        except urllib.error.URLError:
+            raise RuntimeError("Supabase catalog connection failed") from None
+        match = re.fullmatch(r"(?:\d+-\d+|\*)/(\d+)", content_range)
+        if not match:
+            raise ValueError("Supabase did not return an exact catalog count")
+        return int(match.group(1))
+
     def latest(self) -> dict:
         raw = self.request("GET", query="?select=snapshot_id,size_bytes,sha256,created_at&order=created_at.desc,snapshot_id.desc&limit=1")
         rows = json.loads(raw)
@@ -76,12 +98,18 @@ def _validated_row(row: dict) -> tuple[str, int, str]:
     return snapshot_id, size, digest
 
 
-def upload_version(home: Path, key: bytes, store: backup.Storage, catalog: Catalog) -> str:
-    """Publish metadata only after an immutable encrypted object is uploaded.
+def upload_version(home: Path, key: bytes, store: backup.Storage, catalog: Catalog, *, max_versions: int = 144) -> str:
+    """Publish an immutable version, refusing new uploads at the catalog cap.
 
+    The cap preserves existing snapshots rather than deleting them. It requires
+    one writer, does not count orphan objects, and is not a storage quota.
     A failure publishing metadata may leave an orphan object; never delete it
     automatically because an ambiguous response may hide a successful commit.
     """
+    if type(max_versions) is not int or not 2 <= max_versions <= 1440:
+        raise ValueError("max_versions must be between 2 and 1440")
+    if catalog.count() >= max_versions:
+        raise RuntimeError("snapshot version limit reached; review retention before another upload")
     data = backup.make_snapshot(home, key)
     snapshot_id = uuid.uuid4().hex
     row = {"snapshot_id": snapshot_id, "size_bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}
@@ -104,6 +132,8 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("backup", "restore"))
     parser.add_argument("--home", required=True, type=Path)
+    parser.add_argument("--max-versions", type=int, default=144,
+                        help="refuse new uploads at this catalog count (2–1440; default 144)")
     args = parser.parse_args()
     try:
         key = os.environ["HERMES_BACKUP_KEY"].encode("ascii")
@@ -113,7 +143,7 @@ def main() -> int:
         if args.action == "restore":
             print(f"Restored {restore_latest(args.home, key, store, catalog)} files")
         else:
-            print(f"Uploaded snapshot {upload_version(args.home, key, store, catalog)}")
+            print(f"Uploaded snapshot {upload_version(args.home, key, store, catalog, max_versions=args.max_versions)}")
         return 0
     except (KeyError, ValueError, RuntimeError, OSError, sqlite3.Error, tarfile.TarError, InvalidToken) as exc:
         print(f"Snapshot operation failed: {type(exc).__name__}", file=sys.stderr)

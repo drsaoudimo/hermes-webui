@@ -1,0 +1,6 @@
+#!/bin/sh
+# The guard is critical: do not let s6 restart it while the old Agent is still
+# running. Initiate full container shutdown even if the guard exited normally.
+printf '1\n' > /run/s6-linux-init-container-results/exitcode
+/run/s6/basedir/bin/halt
+exit 125

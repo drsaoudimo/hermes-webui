@@ -16,7 +16,9 @@ create index hermes_snapshot_catalog_latest_idx
 -- Only the server-side service role receives access. Never put its key in a
 -- browser or expose it through the agent's command-execution environment.
 alter table public.hermes_snapshot_catalog enable row level security;
-revoke all on table public.hermes_snapshot_catalog from public, anon, authenticated;
+-- Supabase default privileges can grant additional rights to service_role;
+-- remove those too before granting only the intended privileges.
+revoke all on table public.hermes_snapshot_catalog from public, anon, authenticated, service_role;
 grant select, insert on table public.hermes_snapshot_catalog to service_role;
 
 commit;

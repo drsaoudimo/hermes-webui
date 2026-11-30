@@ -1,0 +1,5 @@
+#!/command/with-contenv sh
+# Draft only: never copied into the existing Render image.
+set -eu
+export HOME=/opt/data
+exec s6-setuidgid hermes /opt/hermes/.venv/bin/python /opt/hermes-webui/scripts/render_s6_guard.py

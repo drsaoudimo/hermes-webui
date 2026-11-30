@@ -11,6 +11,7 @@ from scripts.render_state_backup import Storage
 class MemoryStore:
     def __init__(self):
         self.objects = {}
+        self.url = 'https://project.supabase.co/storage/v1/object/private/hermes-snapshot.fernet'
 
     def request(self, method, data=None, *, object_name, upsert=True):
         if method == "POST":
@@ -30,6 +31,9 @@ class MemoryCatalog:
         if self.fail:
             raise RuntimeError("unavailable")
         self.rows.append(row)
+
+    def count(self):
+        return len(self.rows)
 
     def latest(self):
         if not self.rows:
@@ -52,6 +56,36 @@ def test_versions_restore_latest_and_keep_previous(tmp_path):
     target = tmp_path / "restore"
     assert snapshots.restore_latest(target, key, store, catalog) == 1
     assert (target / "memories" / "MEMORY.md").read_text() == "second"
+
+
+def test_version_cap_preserves_previous_snapshots_and_fails_closed(tmp_path):
+    home = tmp_path / "home"
+    (home / "memories").mkdir(parents=True)
+    (home / "memories" / "x").write_text("safe")
+    store, catalog = MemoryStore(), MemoryCatalog()
+    key = Fernet.generate_key()
+    snapshots.upload_version(home, key, store, catalog, max_versions=2)
+    snapshots.upload_version(home, key, store, catalog, max_versions=2)
+    saved = dict(store.objects)
+    with pytest.raises(RuntimeError, match="limit reached"):
+        snapshots.upload_version(home, key, store, catalog, max_versions=2)
+    assert store.objects == saved
+    assert len(catalog.rows) == 2
+    assert snapshots.restore_latest(tmp_path / "restore", key, store, catalog) == 1
+    with pytest.raises(ValueError, match="max_versions"):
+        snapshots.upload_version(home, key, store, catalog, max_versions=1)
+
+
+def test_count_failure_does_not_upload(tmp_path):
+    store, catalog = MemoryStore(), MemoryCatalog()
+
+    def fail_count():
+        raise RuntimeError("count unavailable")
+
+    catalog.count = fail_count
+    with pytest.raises(RuntimeError, match="count unavailable"):
+        snapshots.upload_version(tmp_path, Fernet.generate_key(), store, catalog)
+    assert not store.objects and not catalog.rows
 
 
 def test_failed_metadata_write_keeps_previous_version(tmp_path):
@@ -128,6 +162,51 @@ def test_catalog_http_query_and_private_metadata(monkeypatch):
     assert catalog.latest() == row
     assert calls[1].full_url.startswith("https://project.supabase.co/rest/v1/hermes_snapshot_catalog?")
     assert calls[1].get_header("Authorization") == "Bearer secret"
+
+
+@pytest.mark.parametrize(("header", "expected"), [("0-0/3", 3), ("*/0", 0)])
+def test_catalog_exact_count(monkeypatch, header, expected):
+    calls = []
+
+    class Response(io.BytesIO):
+        headers = {"Content-Range": header}
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            self.close()
+
+    class Opener:
+        def open(self, request, timeout):
+            calls.append(request)
+            return Response()
+
+    monkeypatch.setattr(snapshots.urllib.request, "build_opener", lambda *_: Opener())
+    catalog = snapshots.Catalog(Storage("https://project.supabase.co", "private", "secret"))
+    assert catalog.count() == expected
+    assert calls[0].method == "HEAD"
+    assert calls[0].get_header("Prefer") == "count=exact"
+
+
+def test_catalog_count_requires_exact_header(monkeypatch):
+    class Response(io.BytesIO):
+        headers = {"Content-Range": "0-0/*"}
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            self.close()
+
+    class Opener:
+        def open(self, request, timeout):
+            return Response()
+
+    monkeypatch.setattr(snapshots.urllib.request, "build_opener", lambda *_: Opener())
+    catalog = snapshots.Catalog(Storage("https://project.supabase.co", "private", "secret"))
+    with pytest.raises(ValueError, match="exact"):
+        catalog.count()
 
 
 def test_storage_does_not_allow_arbitrary_paths():
