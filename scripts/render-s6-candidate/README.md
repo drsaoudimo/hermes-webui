@@ -44,3 +44,23 @@ Mandatory integration settings and verification:
 The source tree is merely a template to overlay onto the pinned upstream
 `s6-rc.d` tree. The static layout tests do not demonstrate that s6 compiled,
 that readiness gates the WebUI, or that `halt` terminates all services.
+
+On a machine with Docker, `python3 scripts/test_render_candidate_docker.py`
+builds the candidate locally and runs three disposable containers with no
+network, no real keys, and a fake guard in place of the backup implementation.
+It checks that the CMD cannot run before the simulated restore marker, that a
+pre-readiness failure prevents the CMD from starting, and that a guard failure
+after readiness stops the container. It deletes the containers and their
+anonymous volumes; the locally built image remains. This does not test real
+Supabase, the actual guard logic, a real WebUI/gateway, descendants, or Render.
+Until run successfully, this is only a test harness, not proof of s6 behavior.
+
+`Dockerfile.render-s6-test` is a separate disposable Render probe using the
+same candidate layers but a fake guard and an HTTP marker server in place of
+Hermes WebUI. Its entrypoint discards the incoming environment, so no real keys
+or Telegram token should be supplied. Deploy it only as a **separate** test
+service; never change the existing service's Dockerfile to it. It supports
+`S6_TEST_MODE=success` (default), `fail-before`, and `fail-after`. The last two
+intentionally exit and may cause repeated restarts. This probe is unbuilt and
+untested on Render, and its outcomes cannot prove actual backup or gateway
+functionality. Delete the test service after use to avoid consuming free hours.

@@ -97,6 +97,7 @@ def test_fenced_upload_then_publish_and_recover_with_catalog(tmp_path, monkeypat
     key = Fernet.generate_key()
     store = MemoryStore()
     catalog = MemoryCatalog()
+    catalog.rows = [{'snapshot_id': '0' * 32}]
     lease = WriterLease(Storage('https://project.supabase.co', 'private', 'secret'))
     lease._generation = 1
 
@@ -121,6 +122,7 @@ def test_rejected_publication_leaves_object_alone(tmp_path, monkeypatch):
     (home / 'memories' / 'MEMORY.md').write_text('synthetic data')
     store = MemoryStore()
     catalog = MemoryCatalog()
+    catalog.rows = [{'snapshot_id': '0' * 32}]
     lease = WriterLease(Storage('https://project.supabase.co', 'private', 'secret'))
     lease._generation = 1
     monkeypatch.setattr(lease, '_rpc', lambda *_: (_ for _ in ()).throw(RuntimeError('rejected')))
@@ -227,8 +229,10 @@ def test_upload_verification_failure_never_publishes(tmp_path, monkeypatch):
     lease = WriterLease(Storage('https://project.supabase.co', 'private', 'secret'))
     lease._generation = 1
     monkeypatch.setattr(lease, '_rpc', lambda *_: pytest.fail('must not publish'))
+    catalog = MemoryCatalog()
+    catalog.rows = [{'snapshot_id': '0' * 32}]
     with pytest.raises(ValueError, match='verification'):
-        upload_fenced_version(home, Fernet.generate_key(), store, MemoryCatalog(), lease)
+        upload_fenced_version(home, Fernet.generate_key(), store, catalog, lease)
     assert len(store.objects) == 1
 
 
@@ -353,4 +357,20 @@ def test_wrong_store_prevents_all_version_operations(monkeypatch, tmp_path):
         prune_one_version(store, lease, retain=2)
     with pytest.raises(ValueError, match='same project'):
         upload_fenced_version(tmp_path, Fernet.generate_key(), store, MemoryCatalog(), lease)
+    assert not store.objects
+
+
+def test_missing_catalog_after_initialization_refuses_new_upload(tmp_path, monkeypatch):
+    from scripts import supabase_writer_lease as module
+    from tests.test_supabase_snapshot_catalog import MemoryCatalog, MemoryStore
+
+    store, catalog = MemoryStore(), MemoryCatalog()
+    lease = WriterLease(Storage('https://project.supabase.co', 'private', 'secret'))
+    lease._generation = 1
+    monkeypatch.setattr(lease, '_rpc', lambda *_: pytest.fail('must not publish'))
+    monkeypatch.setattr(module, 'prune_one_version', lambda *_args, **_kwargs: pytest.fail('must not prune'))
+    with pytest.raises(RuntimeError, match='empty'):
+        upload_fenced_version(tmp_path, Fernet.generate_key(), store, catalog, lease)
+    with pytest.raises(RuntimeError, match='count'):
+        module.rolling_backup(tmp_path, Fernet.generate_key(), store, catalog, lease, retain=2)
     assert not store.objects

@@ -193,7 +193,10 @@ def upload_fenced_version(home, key: bytes, store: backup.Storage, catalog: snap
     lease._credentials()  # Fail before allocating or uploading without a lease.
     # Avoid creating an orphan on every retry once the cap is reached. This is
     # only an optimization; publish checks the count again under the lease lock.
-    if catalog.count() >= max_versions:
+    count = catalog.count()
+    if type(count) is not int or count < 1:
+        raise RuntimeError('initialized catalog unexpectedly empty or invalid')
+    if count >= max_versions:
         raise RuntimeError('snapshot version limit reached')
     data = backup.make_snapshot(home, key)
     snapshot_id = uuid.uuid4().hex
@@ -222,7 +225,7 @@ def rolling_backup(home, key: bytes, store: backup.Storage, catalog: snapshots.C
     lease._check_store(store)
     lease._credentials()
     count = catalog.count()
-    if type(count) is not int or count < 0 or count > retain + 1:
+    if type(count) is not int or count < 1 or count > retain + 1:
         raise RuntimeError('catalog count exceeds expected rolling limit')
     if count == retain + 1:
         if not prune_one_version(store, lease, retain=retain):

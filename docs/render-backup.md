@@ -136,7 +136,10 @@ direct service-role catalog insertion, so installing it would break the
 existing unfenced CLI. The draft functions were tested sequentially in a
 rolled-back, isolated schema on Supabase Postgres: acquiring, renewal, expiry,
 stale publication, release and the version cap behaved as expected. This is
-not a simultaneous transaction or PostgREST RPC test. Do not apply the draft to
+A separate two-client acquisition test on Supabase used simultaneous requests:
+one acquired the temporary lease and the other was rejected; the temporary
+schema was removed afterward. This does not test concurrent publication,
+PostgREST RPC or failure during shutdown. Do not apply the draft to
 the existing project before those tests and the supervisor are ready. It also does not stop a
 stale Agent from responding or writing its local filesystem; Render needs a
 supervisor that stops the Agent when lease renewal becomes uncertain. The
@@ -165,7 +168,8 @@ notification. They refuse an empty catalog and do not bootstrap it. A separate,
 explicit blank-state bootstrap prototype checks for a private empty bucket and
 empty catalog, uploads and verifies an encrypted blank memory, and records the
 first snapshot and permanent initialized marker in one fenced SQL transaction.
-This does not import any existing Render state. A lost response may leave an
+After initialization, a catalog that unexpectedly becomes empty is treated as an
+error, not a reason to publish a new first snapshot. This does not import any existing Render state. A lost response may leave an
 orphan object or a completed commit; inspect before any retry. The SQL was
 exercised sequentially against mock Storage metadata in a rolled-back temporary
 Supabase schema, not via real Storage/PostgREST or concurrent transactions.
@@ -204,6 +208,15 @@ or deletion may leave an encrypted test object in the test bucket; inspect it
 manually. The test does not exercise the catalog, retention, Render or any real
 conversation and does not activate backups. Never create a public privileged
 endpoint just to run it.
+
+`scripts/supabase_catalog_smoke_interactive.py` additionally tests encrypted
+synthetic Storage upload, catalog insertion and lookup, restore, and targeted
+cleanup using only the separate `hermes_snapshot_catalog_smoke_test` table and a
+bucket ending in `-test`. A live run on the test project succeeded: synthetic
+objects and metadata were uploaded, read, restored and removed, and both test
+stores were verified empty afterward. It is a manual isolated test, not a test
+of fenced leases, retention, Docker or Render. An ambiguous insertion or cleanup can leave
+test-only artifacts; do not retry before inspecting the test table and bucket.
 
 Automated local tests: `./scripts/test.sh tests/test_render_state_backup.py
  tests/test_render_state_backup_storage.py tests/test_supabase_snapshot_catalog.py

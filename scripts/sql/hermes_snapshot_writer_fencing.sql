@@ -164,6 +164,11 @@ begin
        or not exists (select 1 from storage.buckets where id = p_bucket and public = false) then
         raise exception 'backup not initialized for bucket';
     end if;
+    -- An initialized catalog becoming empty is data loss, not first boot.
+    -- Bootstrap is the only operation allowed to publish its first row.
+    if not exists (select 1 from public.hermes_snapshot_catalog) then
+        raise exception 'initialized catalog unexpectedly empty';
+    end if;
     if (select count(*) from public.hermes_snapshot_catalog) >= p_max_versions then
         raise exception 'snapshot version limit reached';
     end if;
