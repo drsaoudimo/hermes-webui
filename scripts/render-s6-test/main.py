@@ -11,13 +11,20 @@ print('CMD_AFTER_RESTORE: simulated restore completed before CMD', flush=True)
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
-    def do_GET(self):
+    def respond(self, *, head=False):
         body = b'SYNTHETIC S6 TEST ONLY. No actual backup was tested.\n'
         self.send_response(200)
         self.send_header('Content-Type', 'text/plain; charset=utf-8')
         self.send_header('Content-Length', str(len(body)))
         self.end_headers()
-        self.wfile.write(body)
+        if not head:
+            self.wfile.write(body)
+
+    def do_GET(self):
+        self.respond()
+
+    def do_HEAD(self):
+        self.respond(head=True)
 
 
 port = int(os.environ.get('HERMES_WEBUI_PORT', '10000'))

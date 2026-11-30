@@ -59,7 +59,18 @@ Until run successfully, this is only a test harness, not proof of s6 behavior.
 same candidate layers but a fake guard and an HTTP marker server in place of
 Hermes WebUI. Its entrypoint discards the incoming environment, so no real keys
 or Telegram token should be supplied. Deploy it only as a **separate** test
-service; never change the existing service's Dockerfile to it. It supports
+service; never change the existing service's Dockerfile to it. A first Render
+run with a synthetic guard showed readiness before the synthetic CMD and s6
+user-service starts. A second Render run with `fail-before` showed s6 stopping
+the container with status 1 before the synthetic CMD or user services started.
+A `fail-after` deployment subsequently appeared to stall at `FAKE_GUARD_START`
+without further logs; its result is unknown. A more detailed synthetic guard
+log is prepared locally but has not been redeployed or tested in the container.
+These runs also showed gateway registration during cont-init before readiness
+(the nested supervisor starts afterward), so they do not prove no other gateway
+process can escape early. The runs' sanitized PATH omitted the Hermes
+executable, causing gateway start errors in the success case; the probe PATH was
+subsequently corrected but has not been redeployed or verified. It supports
 `S6_TEST_MODE=success` (default), `fail-before`, and `fail-after`. The last two
 intentionally exit and may cause repeated restarts. This probe is unbuilt and
 untested on Render, and its outcomes cannot prove actual backup or gateway

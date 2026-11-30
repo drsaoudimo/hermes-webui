@@ -4,7 +4,7 @@
 set -eu
 case "${S6_TEST_MODE:-success}" in success|fail-before|fail-after) ;; *) echo 'Invalid test mode' >&2; exit 1;; esac
 exec env -i \
-    PATH=/command:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+    PATH=/command:/opt/hermes/bin:/opt/hermes/.venv/bin:/opt/data/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
     PORT="${PORT:-10000}" \
     S6_TEST_MODE="${S6_TEST_MODE:-success}" \
     HERMES_S6_BACKUP_CANDIDATE=1 \

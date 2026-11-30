@@ -23,6 +23,7 @@ def test_render_probe_clears_environment_and_only_supplies_synthetic_keys(tmp_pa
     assert '-i\n' in result.stdout
     assert 'PORT=12345' in result.stdout and 'S6_TEST_MODE=success' in result.stdout
     assert 'SUPABASE_SERVICE_ROLE_KEY=synthetic-not-a-key' in result.stdout
+    assert '/opt/hermes/bin:/opt/hermes/.venv/bin:/opt/data/.local/bin:' in result.stdout
     assert 'real-key-must-not-pass' not in result.stdout
     assert 'real-token-must-not-pass' not in result.stdout
     assert 'TELEGRAM_BOT_TOKEN=' not in result.stdout
