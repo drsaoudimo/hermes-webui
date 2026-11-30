@@ -1,0 +1,30 @@
+# SYNTHETIC EXPERIMENT: the HTTP probe runs under s6, not as main CMD.
+# DISPOSABLE TEST ONLY: never replace the live service with this image.
+# UNTESTED candidate; do not use for valuable data or replace the live service.
+# Requires a separately initialized private bucket and the draft fencing SQL.
+FROM python:3.14-slim AS webui-deps
+RUN python -m pip install --no-cache-dir --target /webui-extra 'PyYAML==6.0.4'
+
+FROM nousresearch/hermes-agent:v0.23.5
+COPY --from=webui-deps /webui-extra /opt/webui-extra
+RUN PYTHONPATH=/opt/webui-extra /opt/hermes/.venv/bin/python -c 'import yaml, cryptography'
+COPY . /opt/hermes-webui
+# Merge the draft dependencies into the pinned upstream s6 source tree.
+COPY scripts/render-s6-candidate/s6-rc.d/ /etc/s6-overlay/s6-rc.d/
+ENV HERMES_WEBUI_AGENT_DIR=/opt/hermes \
+    HERMES_DISABLE_LAZY_INSTALLS=1 \
+    HERMES_WEBUI_AUTO_INSTALL=0 \
+    HERMES_WEBUI_STATE_DIR=/opt/data/webui \
+    PYTHONPATH=/opt/webui-extra \
+    HERMES_GATEWAY_BOOTSTRAP_STATE=running
+ENTRYPOINT ["/bin/sh", "/opt/hermes-webui/scripts/render-backup-candidate-entrypoint.sh"]
+CMD ["/opt/hermes/.venv/bin/python", "/opt/hermes-webui/server.py"]
+
+# Override the real guard and CMD with synthetic probes. No real backup runs.
+COPY scripts/render-s6-test/fake_guard.py /opt/hermes-webui/scripts/render_s6_guard.py
+ENTRYPOINT ["/bin/sh", "/opt/hermes-webui/scripts/render-s6-test/entrypoint.sh"]
+CMD ["/opt/hermes/.venv/bin/python", "/opt/hermes-webui/scripts/render-s6-test/main.py"]
+
+# Extra test-only service; this does not modify the real backup candidate.
+COPY scripts/render-s6-managed-test/s6-rc.d/ /etc/s6-overlay/s6-rc.d/
+CMD ["/bin/sleep", "infinity"]
