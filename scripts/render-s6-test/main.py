@@ -2,12 +2,35 @@
 """Disposable Render probe: a synthetic CMD, not Hermes or a backup service."""
 import http.server
 import os
+import signal
+import threading
 from pathlib import Path
 
-if not Path('/opt/data/synthetic-restore-complete').is_file():
+marker = Path('/opt/data/synthetic-restore-complete')
+if not marker.is_file():
     print('CMD_BEFORE_RESTORE: ERROR', flush=True)
     raise SystemExit(42)
+instance = marker.read_text()
+print(f'CMD_INSTANCE {instance} pid={os.getpid()}', flush=True)
 print('CMD_AFTER_RESTORE: simulated restore completed before CMD', flush=True)
+
+
+def on_stop(signum, _frame):
+    print(f'CMD_SIGNAL {instance} signal={signum}', flush=True)
+    raise SystemExit(0)
+
+
+signal.signal(signal.SIGTERM, on_stop)
+signal.signal(signal.SIGINT, on_stop)
+
+
+def heartbeat():
+    stop = threading.Event()
+    while not stop.wait(5):
+        print(f'CMD_ALIVE {instance}', flush=True)
+
+
+threading.Thread(target=heartbeat, daemon=True).start()
 
 
 class Handler(http.server.BaseHTTPRequestHandler):

@@ -35,6 +35,11 @@ Mandatory integration settings and verification:
   delayed networks, s6 shutdown and overlapping deployments. A process frozen
   by its host can resume after lease expiry before a supervisor gets CPU; DB
   fencing prevents stale catalog commits, not all stale Agent activity.
+- A local-only guard change disables future backups after any backup failure
+  (which may represent an ambiguous commit) and continues lease renewal instead
+  of retrying or immediately discarding unbacked local state. Operators must
+  monitor logs and investigate; there is no automatic recovery or alerting, and
+  additional changes remain unbacked. This has not been tested under s6.
 - Test bootstrap, recovery, rotation, quota exhaustion, permissions and real
   Supabase upload/restore in an isolated environment. Orphan objects must be
   monitored manually. Do not assume one version count equates to a byte quota.
@@ -63,14 +68,20 @@ service; never change the existing service's Dockerfile to it. A first Render
 run with a synthetic guard showed readiness before the synthetic CMD and s6
 user-service starts. A second Render run with `fail-before` showed s6 stopping
 the container with status 1 before the synthetic CMD or user services started.
-A `fail-after` deployment subsequently appeared to stall at `FAKE_GUARD_START`
-without further logs; its result is unknown. A more detailed synthetic guard
-log is prepared locally but has not been redeployed or tested in the container.
-These runs also showed gateway registration during cont-init before readiness
-(the nested supervisor starts afterward), so they do not prove no other gateway
-process can escape early. The runs' sanitized PATH omitted the Hermes
-executable, causing gateway start errors in the success case; the probe PATH was
-subsequently corrected but has not been redeployed or verified. It supports
+A subsequent `fail-after` deployment of commit d272d5d showed fake readiness,
+CMD startup, guard exit and s6 requesting shutdown. However, `profile-gateways`
+was still stopping and a Gateway Starting message appeared about 40 seconds
+later; the provided logs do not establish which instance produced each message
+or show container exit. Treat shutdown as unsafe and unresolved: do not deploy
+the real candidate. The next local-only probe revision assigns a random marker
+per container and logs periodic CMD liveness and signals to distinguish
+instances and detect a stuck shutdown. It has not yet been built or deployed.
+A previous `fail-after` attempt appeared to stall at
+`FAKE_GUARD_START` without further logs. These runs also showed gateway
+registration during cont-init before readiness (the nested supervisor starts
+afterward), so they do not prove no other gateway process can escape early. An
+earlier probe's sanitized PATH omitted the Hermes executable and caused gateway
+start errors; the newer probe restored the image's executable paths. It supports
 `S6_TEST_MODE=success` (default), `fail-before`, and `fail-after`. The last two
 intentionally exit and may cause repeated restarts. This probe is unbuilt and
 untested on Render, and its outcomes cannot prove actual backup or gateway

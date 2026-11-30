@@ -10,6 +10,7 @@ def test_fake_guard_fails_only_after_readiness(monkeypatch, capsys):
     events = []
     monkeypatch.setenv('S6_TEST_MODE', 'fail-after')
     monkeypatch.setattr('time.sleep', lambda seconds: events.append(('sleep', seconds)))
+    monkeypatch.setattr('uuid.uuid4', lambda: type('Fixed', (), {'hex': 'synthetic-id'})())
     monkeypatch.setattr(Path, 'write_text', lambda self, text: events.append(('marker', self.as_posix(), text)))
     monkeypatch.setattr('os.write', lambda fd, data: events.append(('write', fd, data)))
     monkeypatch.setattr('os.close', lambda fd: events.append(('close', fd)))
@@ -17,7 +18,7 @@ def test_fake_guard_fails_only_after_readiness(monkeypatch, capsys):
         runpy.run_path(str(FAKE), run_name='__main__')
     assert exc.value.code == 1
     assert events == [
-        ('sleep', 3), ('marker', '/opt/data/synthetic-restore-complete', 'synthetic'),
+        ('sleep', 3), ('marker', '/opt/data/synthetic-restore-complete', 'synthetic-id'),
         ('write', 3, b'\n'), ('close', 3), ('sleep', 5),
     ]
     output = capsys.readouterr().out

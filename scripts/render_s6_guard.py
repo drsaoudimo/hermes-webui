@@ -60,6 +60,8 @@ def run_guard(lease, prepare, make_backup, ready, stop, *, renew_interval=20,
     The database lease is deliberately never released: s6 may need time to
     stop the gateway and WebUI after this process exits. Fencing remains
     necessary and an s6 finish handler must halt the entire container.
+    A backup failure disables future backups until operator investigation;
+    the guard keeps renewing while the unbacked local state remains at risk.
     """
     if not (0 < renew_interval < safe_window <= 90 and backup_interval > 0 and 0 < tick <= 1):
         raise ValueError('invalid guard timing')
@@ -74,6 +76,7 @@ def run_guard(lease, prepare, make_backup, ready, stop, *, renew_interval=20,
     heartbeat = None
     heartbeat_started = None
     work = None
+    backup_disabled = False
     ready_sent = False
     next_renewal = before_acquire + renew_interval
     next_backup = None
@@ -112,10 +115,18 @@ def run_guard(lease, prepare, make_backup, ready, stop, *, renew_interval=20,
                 if work.error is None:
                     print('Backup completed.', flush=True)
                 else:
-                    print(f'Backup failed: {type(work.error).__name__}', file=sys.stderr, flush=True)
+                    # A failed request may have committed remotely or left an
+                    # orphan. Do not retry, prune, or manufacture more orphans
+                    # without an operator checking the catalog and Storage.
+                    # Continue renewing the lease: stopping the whole container
+                    # immediately could discard the only unbacked local state.
+                    backup_disabled = True
+                    print(f'Backup failed: {type(work.error).__name__}. '
+                          'Further backups disabled; operator investigation required.',
+                          file=sys.stderr, flush=True)
                 work = None
                 next_backup = timing._clock() + backup_interval
-            if work is None and timing._clock() >= next_backup:
+            if not backup_disabled and work is None and timing._clock() >= next_backup:
                 work = timing._Task(make_backup)
         stop.wait(tick)
 
