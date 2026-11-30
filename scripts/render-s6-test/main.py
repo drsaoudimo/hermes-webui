@@ -6,6 +6,8 @@ import signal
 import threading
 from pathlib import Path
 
+import diagnostics
+
 marker = Path('/opt/data/synthetic-restore-complete')
 if not marker.is_file():
     print('CMD_BEFORE_RESTORE: ERROR', flush=True)
@@ -26,8 +28,10 @@ signal.signal(signal.SIGINT, on_stop)
 
 def heartbeat():
     stop = threading.Event()
+    diagnostics.report(instance)
     while not stop.wait(5):
         print(f'CMD_ALIVE {instance}', flush=True)
+        diagnostics.report(instance)
 
 
 threading.Thread(target=heartbeat, daemon=True).start()

@@ -82,9 +82,16 @@ seconds of the nominal lease after the local deadline, so this observed delay
 is unacceptable as a safety basis; investigate and test bounded termination
 of the CMD and nested supervisors before any real deployment. A separate
 `Dockerfile.render-s6-managed-test` prototype places the synthetic HTTP server
-under s6 with a bounded stop timeout instead of using it as the main CMD. It
-has not been built or run; it does not change the real candidate, kill or fence
-escaped descendants, or prove the nested gateway and container stop safely.
+under s6 with a bounded stop timeout instead of using it as the main CMD. On
+Render commit 6e4a9c4 this also failed: s6 reported `render-test-web: stopping`
+and then timed out after 15 seconds, while the same synthetic HTTP process
+continued to log liveness for at least 56 seconds after guard exit without a
+termination signal. Adding a timeout alone therefore is not a working fix.
+The reason remains unconfirmed. A local-only probe update reports allowlisted
+process IDs, UIDs, effective capabilities and s6 service status to investigate
+supervisor state and signal permissions; it has not been deployed. This probe does not change the real
+candidate, kill or fence escaped descendants, or prove the nested gateway and
+container stop safely.
 A previous
 `fail-after` attempt appeared to stall at
 `FAKE_GUARD_START` without further logs. These runs also showed gateway

@@ -8,6 +8,7 @@ MAIN = Path(__file__).resolve().parents[1] / 'scripts/render-s6-test/main.py'
 
 def test_probe_reports_same_instance_and_shutdown_signal(monkeypatch, capsys):
     handlers = {}
+    monkeypatch.syspath_prepend(str(MAIN.parent))
     monkeypatch.setattr(Path, 'is_file', lambda _self: True)
     monkeypatch.setattr(Path, 'read_text', lambda _self: 'synthetic-instance')
     monkeypatch.setattr('signal.signal', lambda signum, fn: handlers.update({signum: fn}))
