@@ -1,0 +1,5 @@
+#!/command/with-contenv sh
+# Synthetic probe only: never replace the production WebUI with this script.
+set -eu
+export HOME=/opt/data
+exec s6-setuidgid hermes /opt/hermes/.venv/bin/python /opt/hermes-webui/scripts/render-s6-test/main.py

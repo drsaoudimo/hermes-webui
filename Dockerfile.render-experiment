@@ -1,0 +1,23 @@
+# EXPERIMENT ONLY: ephemeral state; no Supabase restore or backups are wired in.
+# This intentionally refuses to start unless explicitly opted in; see
+# docs/render-experiment.md before deploying. Docker build is not yet validated.
+FROM python:3.14-slim AS webui-deps
+RUN python -m pip install --no-cache-dir --target /webui-extra 'PyYAML==6.0.4'
+
+FROM nousresearch/hermes-agent:v0.23.5
+
+# Do not mutate the Agent's sealed virtualenv. Add only the WebUI-specific YAML
+# dependency to a separate directory; cryptography is already in Agent's venv.
+COPY --from=webui-deps /webui-extra /opt/webui-extra
+RUN PYTHONPATH=/opt/webui-extra /opt/hermes/.venv/bin/python -c 'import yaml, cryptography'
+
+COPY . /opt/hermes-webui
+ENV HERMES_WEBUI_AGENT_DIR=/opt/hermes \
+    HERMES_DISABLE_LAZY_INSTALLS=1 \
+    HERMES_WEBUI_AUTO_INSTALL=0 \
+    HERMES_WEBUI_STATE_DIR=/opt/data/webui \
+    PYTHONPATH=/opt/webui-extra \
+    HERMES_GATEWAY_BOOTSTRAP_STATE=running
+
+ENTRYPOINT ["/bin/sh", "/opt/hermes-webui/scripts/render-experiment-entrypoint.sh"]
+CMD ["/opt/hermes/.venv/bin/python", "/opt/hermes-webui/server.py"]

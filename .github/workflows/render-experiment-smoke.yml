@@ -1,0 +1,58 @@
+name: Render experiment Docker smoke
+
+# Branch-only test: never publishes an image or deploys a service.
+on:
+  push:
+    branches:
+      - 'arena/2e30c602-hermes-webui'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  docker-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build disposable image
+        run: docker build -f Dockerfile.render-experiment -t hermes-render-experiment .
+
+      - name: Check dependencies and the Agent import
+        run: |
+          docker run --rm --entrypoint /bin/sh hermes-render-experiment -c \
+            'PYTHONPATH=/opt/webui-extra:/opt/hermes HERMES_DISABLE_LAZY_INSTALLS=1 /opt/hermes/.venv/bin/python -c "import yaml, cryptography; from run_agent import AIAgent; print(\"Agent import OK\")"'
+
+      - name: Check safety gate
+        run: |
+          set -euo pipefail
+          if docker run --rm hermes-render-experiment; then
+            echo 'ERROR: Image started without explicit disposable-test opt-in.' >&2
+            exit 1
+          fi
+
+      - name: Smoke test with Render-like memory limit
+        run: |
+          set -euo pipefail
+          cleanup() { docker logs hermes-render-smoke 2>&1 || true; docker rm -f hermes-render-smoke >/dev/null 2>&1 || true; }
+          trap cleanup EXIT
+          docker run -d --name hermes-render-smoke --memory 512m -p 127.0.0.1:18787:10000 \
+            -e PORT=10000 \
+            -e HERMES_RENDER_EPHEMERAL_TEST=1 \
+            -e HERMES_WEBUI_PASSWORD=local-ci-only-password \
+            hermes-render-experiment
+          for i in $(seq 1 120); do
+            if curl -fsS --max-time 3 http://127.0.0.1:18787/health >/dev/null; then
+              echo 'WebUI health endpoint responded.'
+              exit 0
+            fi
+            if [ "$(docker inspect -f '{{.State.Running}}' hermes-render-smoke)" != true ]; then
+              echo 'Container exited before becoming healthy.' >&2
+              exit 1
+            fi
+            sleep 5
+          done
+          echo 'Timed out waiting for WebUI health.' >&2
+          exit 1
